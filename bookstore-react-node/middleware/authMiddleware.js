@@ -1,6 +1,5 @@
 const User = require('../models/User');
 
-// Проверяет, что запрос пришел от авторизованного пользователя
 const requireAuth = async (req, res, next) => {
     try {
         const userId = req.headers['x-user-id'];
@@ -13,14 +12,13 @@ const requireAuth = async (req, res, next) => {
             return res.status(401).json({ message: 'Unauthorized: User not found' });
         }
 
-        req.user = user; // Кладем пользователя в запрос для дальнейшей проверки ролей
+        req.user = user; 
         next();
     } catch (err) {
         res.status(401).json({ message: 'Invalid authorization header' });
     }
 };
 
-// Проверяет роль (например, только manager или admin)
 const requireRole = (...allowedRoles) => {
     return (req, res, next) => {
         if (!req.user || !allowedRoles.includes(req.user.role)) {

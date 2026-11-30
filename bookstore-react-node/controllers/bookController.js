@@ -9,7 +9,6 @@ async function fetchAndSaveRealRating(book) {
         let rating = 0;
         let ratingsCount = 0;
 
-        // 1. OpenLibrary по названию (реальный рейтинг читателей)
         const olRes = await fetch(`https://openlibrary.org/search.json?title=${encodeURIComponent(book.title)}&fields=ratings_average,ratings_count&limit=5`);
         if (olRes.ok) {
             const olData = await olRes.json();
@@ -20,7 +19,6 @@ async function fetchAndSaveRealRating(book) {
             }
         }
 
-        // 2. Google Books API как резерв
         if (!rating) {
             const gRes = await fetch(`https://www.googleapis.com/books/v1/volumes?q=intitle:${encodeURIComponent(book.title)}&maxResults=3`);
             if (gRes.ok) {
@@ -84,7 +82,6 @@ const getAllBooks = async (req, res) => {
 
         const books = await Book.find(query).sort(sortOptions).populate('author');
 
-        // Автоматически подгружаем реальные рейтинги из OpenLibrary/Google Books для книг без рейтинга
         await Promise.all(books.filter(b => !b.rating || b.rating === 0).map(b => fetchAndSaveRealRating(b)));
 
         res.status(200).json(books);
@@ -204,7 +201,6 @@ const getBookPreview = async (req, res) => {
             }
         } catch (_) {}
 
-        // 2. Запрашиваем реальные отрывки (excerpts) и первое предложение из OpenLibrary
         try {
             const olRes = await fetch(`https://openlibrary.org/search.json?title=${encodeURIComponent(book.title)}&fields=key,first_sentence,ia&limit=1`);
             if (olRes.ok) {
@@ -235,7 +231,6 @@ const getBookPreview = async (req, res) => {
             }
         } catch (_) {}
 
-        // 3. Project Gutenberg (для классики отдаёт реальные первые главы текста)
         try {
             const gutRes = await fetch(`https://gutendex.com/books?search=${encodeURIComponent(book.title)}`);
             if (gutRes.ok) {
@@ -253,7 +248,7 @@ const getBookPreview = async (req, res) => {
                 }
             }
         } catch (_) {}
-        // Собираем реальные страницы из найденных отрывков и предложений описания
+        
         const combinedText = [snippet, ...excerptsList, realDescription || book.description]
             .filter(Boolean)
             .join('\n\n');
