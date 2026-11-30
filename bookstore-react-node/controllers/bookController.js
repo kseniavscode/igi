@@ -235,6 +235,24 @@ const getBookPreview = async (req, res) => {
             }
         } catch (_) {}
 
+        // 3. Project Gutenberg (для классики отдаёт реальные первые главы текста)
+        try {
+            const gutRes = await fetch(`https://gutendex.com/books?search=${encodeURIComponent(book.title)}`);
+            if (gutRes.ok) {
+                const gutData = await gutRes.json();
+                const firstBook = gutData.results?.[0];
+                const txtUrl = firstBook?.formats?.['text/plain; charset=utf-8'] || firstBook?.formats?.['text/plain; charset=us-ascii'];
+                if (txtUrl) {
+                    const txtRes = await fetch(txtUrl);
+                    if (txtRes.ok) {
+                        const rawTxt = await txtRes.text();
+                        const startIdx = rawTxt.indexOf('*** START OF');
+                        const cleanBody = (startIdx > -1 ? rawTxt.slice(startIdx + 120, startIdx + 4500) : rawTxt.slice(500, 4500)).trim();
+                        if (cleanBody.length > 200) excerptsList.push(cleanBody);
+                    }
+                }
+            }
+        } catch (_) {}
         // Собираем реальные страницы из найденных отрывков и предложений описания
         const combinedText = [snippet, ...excerptsList, realDescription || book.description]
             .filter(Boolean)

@@ -1,51 +1,118 @@
+const fs = require('fs');
+const path = require('path');
 const Book = require('../models/Book');
 
-async function lookupBookByExtractedText(queryText) {
-    if (!queryText || !queryText.trim()) return null;
-    const cleanQ = encodeURIComponent(queryText.replace(/\s+/g, ' ').trim().slice(0, 80));
 
-    try {
-        const olRes = await fetch(`https://openlibrary.org/search.json?q=${cleanQ}&limit=1`);
-        if (olRes.ok) {
-            const olData = await olRes.json();
-            const doc = olData.docs?.[0];
-            if (doc) {
-                const isbn13 = (doc.isbn || []).find(i => /^\d{13}$/.test(i)) || '';
-                return {
-                    title: (doc.title || '').replace(/[^a-zA-Zа-яА-ЯёЁ0-9\s\.,!?:'"&()\/-]+/g, ''),
-                    author: doc.author_name?.[0] || '',
-                    isbn: isbn13,
-                    publicationDate: doc.first_publish_year ? `${doc.first_publish_year}-01-01` : '',
-                    description: `Matched via OpenLibrary: "${doc.title}"`
-                };
-            }
+async function lookupBookByExtractedText(title, author) {
+    const cleanTitle = (title || '').trim();
+    const cleanAuthor = (author || '').trim();
+    if (!cleanTitle && !cleanAuthor) return null;
+
+    const sanitizeTitle = (t) => (t || '').replace(/[^a-zA-Zа-яА-ЯёЁ0-9\s\.,!?:'"&()\/-]+/g, '').trim();
+    const isNoiseEdition = (t) => /\b(summary|study guide|workbook|analysis|box set|boxed set|companion|trivia)\b/i.test(t || '');
+
+    const scoreCandidate = (candTitle, candAuthors = []) => {
+        let score = 0;
+        const ct = (candTitle || '').toLowerCase();
+        const qt = cleanTitle.toLowerCase();
+        const qaLast = cleanAuthor.toLowerCase().split(/\s+/).pop();
+
+        if (ct === qt) score += 30;
+        else if (qt && ct.includes(qt)) score += 15;
+        else if (qt && qt.includes(ct) && ct.length > 3) score += 10;
+
+        if (qaLast && candAuthors.some(a => a.toLowerCase().includes(qaLast))) {
+            score += 25;
         }
-    } catch (_) {}
+        if (isNoiseEdition(candTitle) && !isNoiseEdition(cleanTitle)) {
+            score -= 50;
+        }
+        return score;
+    };
 
+    let bestMatch = null;
+    let bestScore = -1;
+
+    // Google Books API 
     try {
-        const gRes = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${cleanQ}&maxResults=1`);
+        const qParts = [];
+        if (cleanTitle) qParts.push(`intitle:"${cleanTitle}"`);
+        if (cleanAuthor) qParts.push(`inauthor:"${cleanAuthor}"`);
+        const q = encodeURIComponent(qParts.join(' ') || `${cleanTitle} ${cleanAuthor}`);
+
+        const gRes = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=10`);
         if (gRes.ok) {
             const gData = await gRes.json();
-            const info = gData.items?.[0]?.volumeInfo;
-            if (info) {
-                const isbn13 = info.industryIdentifiers?.find(i => i.type === 'ISBN_13')?.identifier || '';
-                return {
-                    title: (info.title || '').replace(/[^a-zA-Zа-яА-ЯёЁ0-9\s\.,!?:'"&()\/-]+/g, ''),
-                    author: info.authors?.[0] || '',
-                    isbn: isbn13,
-                    publicationDate: info.publishedDate ? info.publishedDate.slice(0, 10) : '',
-                    description: info.description || ''
-                };
+            for (const item of (gData.items || [])) {
+                const info = item.volumeInfo || {};
+                const isbn13 = info.industryIdentifiers?.find(i => i.type === 'ISBN_13')?.identifier;
+                if (!isbn13) continue;
+
+                const s = scoreCandidate(info.title, info.authors || []);
+                if (s > bestScore && s >= 15) {
+                    bestScore = s;
+                    const d = info.publishedDate || '';
+                    bestMatch = {
+                        title: sanitizeTitle(info.title),
+                        author: info.authors?.[0] || cleanAuthor,
+                        isbn: isbn13,
+                        publicationDate: d.length === 4 ? `${d}-01-01` : d.length === 7 ? `${d}-01` : d.slice(0, 10),
+                        description: info.description || ''
+                    };
+                }
             }
         }
     } catch (_) {}
 
-    return null;
+    // OpenLibrary 
+    if (!bestMatch || bestScore < 40) {
+        try {
+            const params = new URLSearchParams({
+                fields: 'title,author_name,isbn,first_publish_year',
+                limit: '8'
+            });
+            if (cleanTitle) params.append('title', cleanTitle);
+            if (cleanAuthor) params.append('author', cleanAuthor);
+
+            const olRes = await fetch(`https://openlibrary.org/search.json?${params.toString()}`);
+            if (olRes.ok) {
+                const olData = await olRes.json();
+                for (const doc of (olData.docs || [])) {
+                    const isbn13 = (doc.isbn || []).find(i => /^\d{13}$/.test(i));
+                    if (!isbn13) continue;
+
+                    const s = scoreCandidate(doc.title, doc.author_name || []);
+                    if (s > bestScore && s >= 15) {
+                        bestScore = s;
+                        bestMatch = {
+                            title: sanitizeTitle(doc.title),
+                            author: doc.author_name?.[0] || cleanAuthor,
+                            isbn: isbn13,
+                            publicationDate: doc.first_publish_year ? `${doc.first_publish_year}-01-01` : '',
+                            description: bestMatch?.description || `Matched via OpenLibrary: "${doc.title}"`
+                        };
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+
+    return bestMatch || {
+        title: sanitizeTitle(cleanTitle),
+        author: cleanAuthor,
+        isbn: '',
+        publicationDate: '',
+        description: ''
+    };
 }
 
-// Автоматически получает список живых моделей Gemini для вашего ключа
 async function getLiveGeminiModels(geminiKey) {
-    const preferred = ['models/gemini-3.8-flash', 'models/gemini-2.5-flash', 'models/gemini-2.5-flash-lite'];
+    const preferred = [
+        'models/gemini-3.8-flash',
+        'models/gemini-3.5-flash-lite',
+        'models/gemini-3.5-flash',
+        'models/gemini-2.5-flash'
+    ];
     try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${geminiKey}`);
         const data = await res.json();
@@ -54,23 +121,23 @@ async function getLiveGeminiModels(geminiKey) {
                 .filter(m =>
                     m.supportedGenerationMethods?.includes('generateContent') &&
                     /gemini/i.test(m.name) &&
-                    !/embedding|tts|imagen|veo|robotics|computer-use/i.test(m.name)
+                    !/embedding|tts|imagen|veo|robotics|computer-use|2\.0|2\.5-flash-lite|2\.5-flash$/i.test(m.name)
                 )
                 .map(m => m.name);
 
-            // Сортируем так, чтобы flash-модели были первыми
             valid.sort((a, b) => {
                 const aFlash = /flash/i.test(a) ? 0 : 1;
                 const bFlash = /flash/i.test(b) ? 0 : 1;
-                return aFlash - bFlash;
+                if (aFlash !== bFlash) return aFlash - bFlash;
+                return b.localeCompare(a, undefined, { numeric: true });
             });
-            return valid.length > 0 ? valid.slice(0, 4) : preferred;
+
+            if (valid.length > 0) return [...new Set([...valid, ...preferred])].slice(0, 8);
         }
     } catch (_) {}
     return preferred;
 }
 
-// Автоматически получает список живых моделей Groq для вашего ключа
 async function getLiveGroqModels(groqKey, forVision = false) {
     try {
         const res = await fetch('https://api.groq.com/openai/v1/models', {
@@ -85,7 +152,6 @@ async function getLiveGroqModels(groqKey, forVision = false) {
             if (forVision) {
                 return ids.filter(id => /vision|llama-4|scout|maverick|llava/i.test(id)).slice(0, 3);
             }
-            // Для текста ставим llama-3.3 / llama / qwen / gpt-oss первыми
             ids.sort((a, b) => {
                 const score = (id) => (/llama-3\.3|llama-3\.1|qwen|llama/i.test(id) ? 0 : 1);
                 return score(a) - score(b);
@@ -109,7 +175,7 @@ async function callChatAI(systemPrompt, userPrompt) {
 
     const errors = [];
 
-    // 1. Google Gemini (с автовыбором живой модели)
+    //Google Gemini
     if (geminiKey) {
         const models = await getLiveGeminiModels(geminiKey);
         for (const modelName of models) {
@@ -131,7 +197,7 @@ async function callChatAI(systemPrompt, userPrompt) {
         }
     }
 
-    // 2. Groq (с автовыбором живой модели на вашем аккаунте)
+    //Groq
     if (groqKey) {
         const models = await getLiveGroqModels(groqKey, false);
         for (const modelId of models) {
@@ -159,7 +225,7 @@ async function callChatAI(systemPrompt, userPrompt) {
         }
     }
 
-    // 3. OpenAI
+    //OpenAI
     if (openAiKey) {
         try {
             const r = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -189,7 +255,7 @@ async function callChatAI(systemPrompt, userPrompt) {
     throw err;
 }
 
-// АНАЛИЗ ОБЛОЖКИ: Gemini Vision (по URL или файлу) -> Groq Vision -> OpenAI Vision
+//Gemini Vision
 const recognizeBookCover = async (req, res) => {
     try {
         const geminiKey = process.env.GEMINI_API_KEY?.trim();
@@ -207,7 +273,19 @@ const recognizeBookCover = async (req, res) => {
             return res.status(400).json({ message: 'Provide image URL or upload a cover file.' });
         }
 
-        // Если передан URL без Base64, скачиваем картинку для Gemini Vision
+        let uploadedCoverUrl = '';
+        if (imageBase64) {
+            const imgMatch = imageBase64.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/);
+            if (imgMatch) {
+                const ext = imgMatch[1] === 'jpeg' ? 'jpg' : imgMatch[1].replace('+xml', '');
+                const imagesDir = path.join(__dirname, '..', 'static', 'images');
+                if (!fs.existsSync(imagesDir)) fs.mkdirSync(imagesDir, { recursive: true });
+                const fileName = `ai_cover_${Date.now()}.${ext}`;
+                fs.writeFileSync(path.join(imagesDir, fileName), Buffer.from(imgMatch[2], 'base64'));
+                uploadedCoverUrl = `/static/images/${fileName}`;
+            }
+        }
+
         if (!imageBase64 && imageUrl && geminiKey) {
             try {
                 const imgRes = await fetch(imageUrl);
@@ -234,7 +312,6 @@ const recognizeBookCover = async (req, res) => {
             }
         };
 
-        // 1. Google Gemini Vision (с автовыбором живой модели)
         if (geminiKey && !source && imageBase64) {
             const match = imageBase64.match(/^data:([^;]+);base64,(.+)$/);
             if (match) {
@@ -270,7 +347,6 @@ const recognizeBookCover = async (req, res) => {
             }
         }
 
-        // 2. Groq Vision (если есть доступная Vision-модель на ключе)
         if (groqKey && !source) {
             const visionModels = await getLiveGroqModels(groqKey, true);
             for (const modelId of visionModels) {
@@ -305,7 +381,6 @@ const recognizeBookCover = async (req, res) => {
             }
         }
 
-        // 3. OpenAI Vision
         if (openAiKey && !source) {
             try {
                 const r = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -341,14 +416,16 @@ const recognizeBookCover = async (req, res) => {
             return res.status(502).json({ message: `Cover AI failed -> ${errors.join(' | ')}` });
         }
 
-        const bookMeta = await lookupBookByExtractedText(`${detectedTitle} ${detectedAuthor}`);
+        const bookMeta = await lookupBookByExtractedText(detectedTitle, detectedAuthor);
 
         res.json({
             source,
+            uploadedCoverUrl,
             detectedTitle: bookMeta?.title || detectedTitle,
             detectedAuthor: bookMeta?.author || detectedAuthor,
             detectedIsbn: bookMeta?.isbn || '',
             detectedDate: bookMeta?.publicationDate || '',
+            detectedGenre: bookMeta?.genre || '',
             rawText: bookMeta?.description || ''
         });
     } catch (error) {
