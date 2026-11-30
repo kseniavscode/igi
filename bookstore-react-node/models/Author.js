@@ -8,10 +8,8 @@ const AuthorSchema = new mongoose.Schema({
         minlength: [2, 'Name must be at least 2 characters long'],
         maxlength: [100, 'Name cannot exceed 100 characters'],
         validate: {
-            validator: function(v) {
-                return /^[a-zA-Z\s]+$/.test(v);
-            },
-            message: 'Name can only contain letters and spaces'
+            validator: (v) => /^[a-zA-Zа-яА-ЯёЁ\s\.\-']+$/.test(v),
+            message: 'Name can only contain letters, spaces, periods, apostrophes, and hyphens'
         }
     },
     country: {
@@ -21,17 +19,17 @@ const AuthorSchema = new mongoose.Schema({
     },
     birthDate: {
         type: Date,
-        min: [new Date('1500-01-01'), 'Author is too old (before 1500)'],
-        max: [new Date().getFullYear(), 'Birth year cannot be in the future']
+        min: [new Date('1500-01-01'), 'Author birth date is too old (before 1500)'],
+        validate: {
+            validator: (v) => !v || v <= new Date(),
+            message: 'Birth date cannot be in the future'
+        }
     },
     biography: {
         type: String,
         maxlength: [2000, 'Biography is too long'],
         default: ''
     }
-},
-{
-    timestamps: true
-});
+}, { timestamps: true });
 
 module.exports = mongoose.model('Author', AuthorSchema);

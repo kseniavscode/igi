@@ -1,0 +1,47 @@
+.book_detail_container {
+  max-width: 950px;
+  margin: 20px auto;
+  padding: 30px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+}
+.back_btn { display: inline-block; text-decoration: none; color: var(--gold-accent); margin-bottom: 20px; }
+.back_btn:hover { color: #fff; }
+.book_detail_content { display: flex; gap: 35px; flex-wrap: wrap; }
+.book_detail_img_box { flex: 0 0 280px; }
+.detail_cover {
+  width: 100%;
+  height: 400px;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+}
+.book_detail_info { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.book_detail_info h2 { font-size: 28px; color: var(--gold-accent); }
+.detail_desc_box {
+  margin: 12px 0;
+  padding: 12px;
+  background: var(--bg-main);
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--gold-accent);
+}
+.detail_bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 15px;
+  border-top: 1px solid var(--border-soft);
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.detail_price { font-size: 24px; font-weight: bold; color: #fff; }
+.edit_mode_form { gap: 12px; }
+.edit_field_row { display: flex; flex-direction: column; gap: 4px; }
+.edit_field_row label { font-size: 12px; color: var(--gold-accent); text-transform: uppercase; }
+.edit_field_row_split { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+.admin_actions { display: flex; justify-content: flex-start; gap: 15px; }
+.timestamps_panel { margin-top: 25px; padding-top: 20px; border-top: 1px solid var(--border-soft); }
+.timestamps_panel h4 { margin-bottom: 10px; color: var(--gold-accent); font-size: 14px; }

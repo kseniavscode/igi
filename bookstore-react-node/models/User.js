@@ -14,11 +14,8 @@ const userSchema = new mongoose.Schema({
         required: [true, 'Email is required'],
         unique: [true, 'Email must be unique'],
         trim: true,
-        lowercase: true, 
-        match: [
-            /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/,
-            'Please enter a valid email address'
-        ]
+        lowercase: true,
+        match: [/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/, 'Please enter a valid email address']
     },
     password: {
         type: String,
@@ -33,9 +30,6 @@ const userSchema = new mongoose.Schema({
         },
         default: 'user'
     }
-},
-{
-    timestamps: true
-});
+}, { timestamps: true });
 
 module.exports = mongoose.model('User', userSchema);

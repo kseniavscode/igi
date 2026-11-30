@@ -32,11 +32,9 @@ const OrderSchema = new mongoose.Schema({
         type: [OrderItemSchema],
         required: [true, 'Order items are required'],
         validate: {
-            validator: function(v) {
-                return v &&v.length > 0;
-            },
+            validator: (v) => v && v.length > 0,
             message: 'Order must contain at least one item'
-        }   
+        }
     },
     totalAmount: {
         type: Number,
@@ -62,9 +60,6 @@ const OrderSchema = new mongoose.Schema({
         type: String,
         default: ''
     }
-},
-{
-    timestamps: true
-});
+}, { timestamps: true });
 
 module.exports = mongoose.model('Order', OrderSchema);

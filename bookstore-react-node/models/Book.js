@@ -5,13 +5,10 @@ const BookSchema = new mongoose.Schema({
         type: String,
         trim: true,
         required: [true, 'ISBN is required'],
-        length: [13, 'ISBN must be 13 characters long'],
         validate: {
-            validator: function(v) {
-                return /^\d{13}$/.test(v);
-            },
+            validator: (v) => /^\d{13}$/.test(v),
             message: 'ISBN must be a 13-digit number'
-        },
+        }
     },
     title: {
         type: String,
@@ -20,10 +17,8 @@ const BookSchema = new mongoose.Schema({
         minlength: [1, 'Title cannot be empty'],
         maxlength: [200, 'Title is too long'],
         validate: {
-            validator: function(v) {
-                return /^[a-zA-Z0-9\s\.,!?:-]+$/.test(v);
-            },
-            message: 'Title can only contain letters, numbers, and spaces'
+            validator: (v) => /^[a-zA-Zа-яА-ЯёЁ0-9\s\.,!?:'"&()\/-]+$/.test(v),
+            message: 'Title contains unsupported characters'
         }
     },
     author: {
@@ -35,10 +30,8 @@ const BookSchema = new mongoose.Schema({
         type: Date,
         required: [true, 'Publication date is required'],
         validate: {
-            validator: function(v) {
-                return v <= new Date();
-            },
-            message: 'Date cannot be in the future'
+            validator: (v) => v <= new Date(),
+            message: 'Publication date cannot be in the future'
         }
     },
     genre: {
@@ -46,7 +39,7 @@ const BookSchema = new mongoose.Schema({
         required: [true, 'Select the genre'],
         enum: {
             values: ['Classic', 'Fantasy', 'Romantic', 'Sci-Fi', 'Detective', 'Programming', 'Other'],
-            message: 'Genre "{VALUE}" is not supported. Please choose from the list.'
+            message: 'Genre "{VALUE}" is not supported.'
         },
         default: 'Other'
     },
@@ -61,7 +54,7 @@ const BookSchema = new mongoose.Schema({
         min: [0, 'Count of book instances cannot be negative'],
         validate: {
             validator: Number.isInteger,
-            message: 'Count of book instances must be integer.'
+            message: 'Stock must be an integer.'
         }
     },
     description: {
@@ -70,20 +63,27 @@ const BookSchema = new mongoose.Schema({
         maxlength: [3000, 'Description cannot exceed 3000 characters'],
         default: 'No description provided.'
     },
-    coverUrl: {
+    cover: {
         type: String,
         trim: true,
         default: '/static/images/default_cover.png',
+        set: (v) => (v === '' ? undefined : v),
         validate: {
-            validator: function(v) {
-                return /^(https?:\/\/.+|\/static\/.+)\.(jpg|jpeg|png|webp|avif|gif|svg)$/i.test(v);
-            },
-            message: 'Cover URL must be a valid image URL (http/https) or local path (/static/...)'
+            validator: (v) => !v || /^(https?:\/\/.+|\/static\/.+)$/i.test(v),
+            message: 'Cover URL must be http(s)://... or /static/...'
         }
+    },
+    rating: {
+        type: Number,
+        default: 0,
+        min: 0,
+        max: 5
+    },
+    ratingsCount: {
+        type: Number,
+        default: 0,
+        min: 0
     }
-},
-{
-    timestamps: true
-});
+}, { timestamps: true });
 
 module.exports = mongoose.model('Book', BookSchema);

@@ -1,7 +1,6 @@
 const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
 require('dotenv').config();
-
-const MONGO_URI = process.env.MONGO_URI;
 
 const User = require('./models/User');
 const Author = require('./models/Author');
@@ -10,7 +9,7 @@ const Order = require('./models/Order');
 
 async function seedDatabase() {
     try {
-        await mongoose.connect(MONGO_URI);
+        await mongoose.connect(process.env.MONGO_URI);
         console.log('MongoDB connected successfully!');
 
         await User.deleteMany({});
@@ -18,28 +17,28 @@ async function seedDatabase() {
         await Book.deleteMany({});
         await Order.deleteMany({});
 
-        const admin = await User.create({
+        const salt = await bcrypt.genSalt(10);
+
+        await User.create({
             username: 'admin',
             email: 'admin@bookstore.com',
-            password: 'admin1234',
+            password: await bcrypt.hash('admin1234', salt),
             role: 'admin'
         });
 
-        const manager = await User.create({
+        await User.create({
             username: 'manager',
             email: 'manager@bookstore.com',
-            password: 'manager1234',
+            password: await bcrypt.hash('manager1234', salt),
             role: 'manager'
         });
 
         const user = await User.create({
             username: 'user',
             email: 'user@mail.ru',
-            password: '123456',
+            password: await bcrypt.hash('123456', salt),
             role: 'user'
         });
-
-        console.log('Users created.');  
 
         const author1 = await Author.create({
             name: 'Ray Bradbury',
@@ -61,7 +60,6 @@ async function seedDatabase() {
             birthDate: new Date('1947-09-21'),
             biography: 'King of horror.'
         });
-        console.log('Authors created.');
 
         const books = await Book.create([
             {
@@ -165,27 +163,17 @@ async function seedDatabase() {
                 description: 'Novel of the Jazz Age in New York.'
             }
         ]);
-        console.log(`${books.length} books created.`);
 
         await Order.create({
             user: user._id,
-            items: [
-                {
-                    book: books[0]._id,
-                    quantity: 2,
-                    price: books[0].price
-                }
-            ],
+            items: [{ book: books[0]._id, quantity: 2, price: books[0].price }],
             totalAmount: books[0].price * 2,
             status: 'pending'
         });
-        console.log('Order created.');
 
-        console.log('Database seeding completed successfully!');
+        console.log(`Database seeded: ${books.length} books created!`);
         process.exit(0);
-
-    }
-    catch (error) {
+    } catch (error) {
         console.error('Error during database seeding:', error);
         process.exit(1);
     }
